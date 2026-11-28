@@ -89,8 +89,10 @@ We tried two ways of spending the freed compute. A second-order direction on the
 SOAP-style Adam in their input eigenbasis matched plain Adam and a K-FAC preconditioner was worse. A second optimizer
 pass over each rollout batch did help. Dense training with two passes reached 90% of the one-pass gain in 70 rollout
 batches instead of 108, and with 20% of the columns it took 78. Both two-pass versions lost about 4 points of held-out
-accuracy, which fits the baseline repulsion that [Sheng et al.](https://arxiv.org/abs/2611.33102) describe for RL updates
-on reused rollouts.
+accuracy (44.2% against 48.3%). [Sheng et al.](https://arxiv.org/abs/2611.33102) find that RL updates on reused
+rollouts can push the model away from the policy that generated them, and that maximum likelihood on the rollouts
+avoids this. Making the second pass a likelihood step instead (`--second-pass likelihood`) removed the speed-up, at
+108 rollout batches, and held-out accuracy recovered only to 45.9%, so most of the drop has some other cause.
 
 The two results interact in FP8. The skipped columns move only by small momentum steps, and round to nearest from the
 grid discards them, so reward fell to 0.166. With the fixed threshold it was 0.344, level with bf16 at full gradients.

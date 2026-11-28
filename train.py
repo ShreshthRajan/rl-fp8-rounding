@@ -6,6 +6,7 @@
   python train.py --columns top --out runs/x                       weight gradients on the top 20% of input columns
   python train.py --columns top --passes 2 --out runs/x            ... and a second optimizer pass per rollout batch
   python train.py --columns top --direction soap --out runs/x      ... with a second-order direction on those columns
+  python train.py --passes 2 --second-pass likelihood --out runs/x the second pass maximizes likelihood instead
 
 Add --tiny for a CPU smoke test with a tiny model.
 """
@@ -22,6 +23,20 @@ from fp8rl.fp8_primary import FP8PrimaryWeights
 from fp8rl.lazy_dw import ColumnSubsetGradients
 from fp8rl.second_order import SecondOrderOnColumns
 from transformers import TrainerCallback
+
+
+class LikelihoodSecondPass(GRPOTrainer):
+    """With --passes 2, the second pass over each rollout batch maximizes the likelihood of all of the batch's
+    completions, correct and incorrect, instead of taking a second clipped GRPO step (Sheng et al., arXiv 2611.33102)."""
+
+    def _compute_loss(self, model, inputs):
+        if (self._step // self.args.steps_per_generation) % self.num_iterations == 0:
+            return super()._compute_loss(model, inputs)
+        completion_ids, mask = inputs["completion_ids"], inputs["completion_mask"]
+        input_ids = torch.cat([inputs["prompt_ids"], completion_ids], dim=1)
+        attention_mask = torch.cat([inputs["prompt_mask"], mask], dim=1)
+        logps, _, _ = self._get_per_token_logps_and_entropies(model, input_ids, attention_mask, completion_ids.size(1))
+        return -(logps * mask).sum() / mask.sum().clamp(min=1.0)
 
 
 class RewardLog(TrainerCallback):
@@ -53,6 +68,8 @@ def main():
                     help="update direction on the active columns")
     ap.add_argument("--gamma", type=float, default=0.1, help="K-FAC damping, relative to mean(diag A)")
     ap.add_argument("--passes", type=int, default=1, help="optimizer passes per rollout batch (GRPO mu)")
+    ap.add_argument("--second-pass", choices=("grpo", "likelihood"), default="grpo",
+                    help="with --passes 2, what the second pass optimizes")
     ap.add_argument("--heldout-tokens", type=int, default=512)
     ap.add_argument("--n-heldout", type=int, default=300)
     ap.add_argument("--bf16", action="store_true", help="bf16 autocast (use on GPU)")
@@ -82,7 +99,8 @@ def main():
     elif args.columns != "all":
         callbacks.append(ColumnSubsetGradients(log, args.columns, args.frac, refresh=refresh, seed=args.seed))
 
-    trainer = GRPOTrainer(model=model, processing_class=tok, train_dataset=ds, args=grpo_config(args, args.out),
+    trainer_cls = LikelihoodSecondPass if args.second_pass == "likelihood" else GRPOTrainer
+    trainer = trainer_cls(model=model, processing_class=tok, train_dataset=ds, args=grpo_config(args, args.out),
                           reward_funcs=[parity_reward if args.tiny else exact_answer_reward], callbacks=callbacks)
     trainer.train()
     heldout_accuracy(trainer.model, tok, 8 if args.tiny else args.n_heldout, 16 if args.tiny else args.heldout_tokens,

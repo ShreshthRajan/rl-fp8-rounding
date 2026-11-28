@@ -58,7 +58,8 @@ for name, arm in [("round to nearest", "grid_rne_top20"), ("fixed threshold", "g
 # Column subsets, second passes and second-order directions (plain Qwen2.5-0.5B, held-out at 256 tokens).
 groups = {"dense": runs("columns", "dense"), "top20": runs("columns", "top20"),
           "random20": runs("columns", "random20"), "probe_only": runs("columns", "probe_only"),
-          "dense_2pass": runs("passes", "dense_2pass"), "top20_2pass": runs("passes", "top20_2pass"),
+          "dense_2pass": runs("passes", "dense_2pass"),
+          "dense_2pass_likelihood": runs("passes", "dense_2pass_likelihood"), "top20_2pass": runs("passes", "top20_2pass"),
           "soap": runs("second_order", "soap"), "kfac": runs("second_order", "kfac")}
 pool = [r for k in ("dense", "top20", "kfac", "soap", "top20_2pass", "dense_2pass") for r in groups[k].values()]
 r0 = st.mean(st.mean(r["reward"][:10]) for r in pool)
@@ -81,7 +82,8 @@ print(f"Threshold: reward {threshold:.3f}.\n")
 print("| update | seeds | " + " | ".join(c[0] for c in (S90, LAST, HELD)) + " |\n|---|---|---|---|---|")
 for name, k in [("dense AdamW", "dense"), ("top 20% of columns", "top20"), ("random 20% of columns", "random20"),
                 ("probe steps only", "probe_only"), ("dense AdamW, two passes", "dense_2pass"),
-                ("top 20% of columns, two passes", "top20_2pass"), ("top 20%, SOAP direction", "soap"),
+                ("top 20% of columns, two passes", "top20_2pass"),
+                ("dense AdamW, two passes, likelihood second pass", "dense_2pass_likelihood"), ("top 20%, SOAP direction", "soap"),
                 ("top 20%, K-FAC direction", "kfac")]:
     row(name, groups[k], (S90, LAST, HELD))
 
